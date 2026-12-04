@@ -24,6 +24,7 @@ export class EmotionEngine {
   private targetFps = 10;
   private loadedModels = new Set<ModelGroup>();
   private modelLoadPromises = new Map<ModelGroup, Promise<void>>();
+  private initializationError: Error | null = null;
 
   async initialize(): Promise<void> {
     if (isInitialized) return;
@@ -40,9 +41,16 @@ export class EmotionEngine {
   private async _doInitialize(): Promise<void> {
     try {
       const faceapiModule = await import('@vladmandic/face-api');
+      if (!faceapiModule || typeof faceapiModule !== 'object') {
+        throw new Error('face-api module import returned invalid value');
+      }
       faceapi = faceapiModule;
 
       const modelPath = '/models';
+      if (!faceapi.nets || !faceapi.nets.tinyFaceDetector || !faceapi.nets.faceExpressionNet) {
+        throw new Error('face-api module missing required nets');
+      }
+
       await Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri(modelPath),
         faceapi.nets.faceExpressionNet.loadFromUri(modelPath),
@@ -50,6 +58,7 @@ export class EmotionEngine {
 
       isInitialized = true;
     } catch (error) {
+      this.initializationError = error instanceof Error ? error : new Error(String(error));
       console.error('Failed to initialize face-api:', error);
       throw error;
     }
@@ -131,11 +140,27 @@ export class EmotionEngine {
   }
 
   async detectEmotions(videoElement: HTMLVideoElement, sourceId: string = 'default'): Promise<EmotionReading[]> {
-    if (!isInitialized || !faceapi) return [];
+    if (!isInitialized || !faceapi) {
+      if (this.initializationError) {
+        throw new Error(`EmotionEngine not initialized: ${this.initializationError.message}`);
+      }
+      return [];
+    }
 
-    const detections: FaceDetection[] | null = await faceapi
-      .detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
-      .withFaceExpressions();
+    if (!videoElement || !(videoElement instanceof HTMLVideoElement)) {
+      throw new Error('Invalid video element provided to detectEmotions');
+    }
+
+    let detections: FaceDetection[] | null = null;
+    try {
+      detections = await faceapi
+        .detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
+        .withFaceExpressions();
+    } catch (error) {
+      // Preserve DOMException so runTick's "video transitioning states" filter still matches it
+      if (error instanceof DOMException) throw error;
+      throw new Error(`Face detection failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
 
     if (!detections || !Array.isArray(detections)) {
       return [];
@@ -155,6 +180,11 @@ export class EmotionEngine {
       const box = det.detection.box;
       if (typeof box.x !== 'number' || typeof box.y !== 'number' || typeof box.width !== 'number' || typeof box.height !== 'number') {
         console.warn(`Invalid bounding box values at index ${index} for source ${sourceId}`);
+        continue;
+      }
+
+      if (!Number.isFinite(box.x) || !Number.isFinite(box.y) || !Number.isFinite(box.width) || !Number.isFinite(box.height)) {
+        console.warn(`Non-finite bounding box values at index ${index} for source ${sourceId}`);
         continue;
       }
 
@@ -194,6 +224,10 @@ export class EmotionEngine {
       await this.initialize();
     }
 
+    if (!faceapi || typeof faceapi !== 'object') {
+      throw new Error('face-api module not available after initialization');
+    }
+
     const modelPath = '/models';
     const toLoad = groups.filter((g) => !this.loadedModels.has(g));
     if (toLoad.length === 0) return;
@@ -205,24 +239,43 @@ export class EmotionEngine {
       }
 
       const p = (async () => {
-        switch (group) {
-          case 'ssdMobilenetv1':
-            await faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath);
-            break;
-          case 'faceLandmark68':
-            await faceapi.nets.faceLandmark68Net.loadFromUri(modelPath);
-            break;
-          case 'faceRecognition':
-            await faceapi.nets.faceRecognitionNet.loadFromUri(modelPath);
-            break;
-          case 'faceExpression':
-            await faceapi.nets.faceExpressionNet.loadFromUri(modelPath);
-            break;
-          case 'ageGender':
-            await faceapi.nets.ageGenderNet.loadFromUri(modelPath);
-            break;
+        try {
+          switch (group) {
+            case 'ssdMobilenetv1':
+              if (!faceapi.nets.ssdMobilenetv1) {
+                throw new Error('ssdMobilenetv1 net not available in face-api');
+              }
+              await faceapi.nets.ssdMobilenetv1.loadFromUri(modelPath);
+              break;
+            case 'faceLandmark68':
+              if (!faceapi.nets.faceLandmark68Net) {
+                throw new Error('faceLandmark68Net net not available in face-api');
+              }
+              await faceapi.nets.faceLandmark68Net.loadFromUri(modelPath);
+              break;
+            case 'faceRecognition':
+              if (!faceapi.nets.faceRecognitionNet) {
+                throw new Error('faceRecognitionNet net not available in face-api');
+              }
+              await faceapi.nets.faceRecognitionNet.loadFromUri(modelPath);
+              break;
+            case 'faceExpression':
+              if (!faceapi.nets.faceExpressionNet) {
+                throw new Error('faceExpressionNet net not available in face-api');
+              }
+              await faceapi.nets.faceExpressionNet.loadFromUri(modelPath);
+              break;
+            case 'ageGender':
+              if (!faceapi.nets.ageGenderNet) {
+                throw new Error('ageGenderNet net not available in face-api');
+              }
+              await faceapi.nets.ageGenderNet.loadFromUri(modelPath);
+              break;
+          }
+          this.loadedModels.add(group);
+        } catch (error) {
+          throw new Error(`Failed to load model ${group}: ${error instanceof Error ? error.message : String(error)}`);
         }
-        this.loadedModels.add(group);
       })();
 
       this.modelLoadPromises.set(group, p);
