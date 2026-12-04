@@ -157,6 +157,8 @@ export class EmotionEngine {
         .detectAllFaces(videoElement, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }))
         .withFaceExpressions();
     } catch (error) {
+      // Preserve DOMException so runTick's "video transitioning states" filter still matches it
+      if (error instanceof DOMException) throw error;
       throw new Error(`Face detection failed: ${error instanceof Error ? error.message : String(error)}`);
     }
 
