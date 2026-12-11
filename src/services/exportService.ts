@@ -473,10 +473,16 @@ export function downloadBlob(blob: Blob, filename: string) {
 }
 
 export function downloadCSV(csv: string, filename: string) {
+  if (!csv || typeof csv !== 'string' || csv.trim().length === 0) {
+    throw new Error('CSV export failed: empty or malformed content');
+  }
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, filename);
 }
 
 export function downloadPDF(doc: jsPDF, filename: string) {
+  if (!doc || !(doc instanceof jsPDF)) {
+    throw new Error('PDF export failed: invalid jsPDF instance');
+  }
   doc.save(filename);
 }
