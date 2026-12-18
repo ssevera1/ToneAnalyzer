@@ -246,7 +246,8 @@ export class TranscriptionService {
           continue;
         }
 
-        const text = result[0].transcript.trim();
+        const alternative = result[0];
+        const text = alternative.transcript.trim();
         if (!text) continue;
 
         if (result.isFinal) {
