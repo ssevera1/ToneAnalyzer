@@ -184,9 +184,6 @@ export class TranscriptionService {
     if (typeof alternative.transcript !== 'string') {
       return 'transcript is not a string';
     }
-    if (typeof alternative.confidence !== 'number') {
-      return 'confidence is not a number';
-    }
     return null;
   }
 
@@ -250,13 +247,6 @@ export class TranscriptionService {
         }
 
         const alternative = result[0];
-        if (!alternative || typeof alternative.transcript !== 'string') {
-          const altError = 'Alternative missing or transcript field missing';
-          this.log('error', 'Invalid transcript field in alternative', { index: i });
-          this.emit({ type: 'error', error: altError });
-          continue;
-        }
-
         const text = alternative.transcript.trim();
         if (!text) continue;
 
