@@ -239,11 +239,6 @@ export class TranscriptionService {
       this.sawResult = true;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
-        if (!result) {
-          this.log('error', 'Result array access returned null or undefined', { index: i });
-          continue;
-        }
-
         const resultError = this.validateTranscriptionResult(result);
         if (resultError) {
           this.log('error', 'Malformed transcription result at index', { index: i, error: resultError });
@@ -251,13 +246,7 @@ export class TranscriptionService {
           continue;
         }
 
-        const alternative = result[0];
-        if (!alternative || typeof alternative.transcript !== 'string') {
-          this.log('error', 'Alternative or transcript is invalid at index', { index: i });
-          continue;
-        }
-
-        const text = alternative.transcript.trim();
+        const text = result[0].transcript.trim();
         if (!text) continue;
 
         if (result.isFinal) {
