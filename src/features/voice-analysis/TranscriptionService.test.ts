@@ -426,6 +426,27 @@ describe('TranscriptionService', () => {
     expect(events.filter((e) => e.type === 'segment').map((e) => e.text)).toEqual(['good']);
   });
 
+  it('emits an error (and keeps processing siblings) when results[i] is missing entirely', () => {
+    const events: Array<{ type: string; text?: string; error?: string }> = [];
+    const service = new TranscriptionService();
+    service.on((event) => events.push(event));
+
+    service.start();
+    latest().fireStart();
+
+    // Index 0 is absent from the sparse array; index 1 is a valid final result.
+    latest().onresult?.({
+      resultIndex: 0,
+      results: {
+        length: 2,
+        1: { isFinal: true, length: 1, 0: { transcript: 'good', confidence: 1 } },
+      },
+    });
+
+    expect(events.filter((e) => e.type === 'error')).toHaveLength(1);
+    expect(events.filter((e) => e.type === 'segment').map((e) => e.text)).toEqual(['good']);
+  });
+
   it('does not mislabel a listener exception as a malformed transcription result', () => {
     const service = new TranscriptionService();
     service.on((event) => {
