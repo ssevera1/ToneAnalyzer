@@ -3,6 +3,7 @@ type AudioEventCallback = (data: any) => void;
 
 const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
 const MICROPHONE_ACCESS_TIMEOUT = 10000; // 10 seconds
+const AUDIO_CONTEXT_STATE_TIMEOUT = 5000; // 5 seconds for state transitions
 const MIN_FREQUENCY_BIN_COUNT = 256; // Minimum expected analyser output size
 
 export class AudioEngine {
@@ -50,6 +51,22 @@ export class AudioEngine {
     }
     if (this.analyserNode.frequencyBinCount < MIN_FREQUENCY_BIN_COUNT) {
       throw new Error(`Analyser buffer size is invalid: ${this.analyserNode.frequencyBinCount}`);
+    }
+  }
+
+  private async waitForContextState(targetState: AudioContextState): Promise<void> {
+    if (!this.audioContext) {
+      throw new Error('Audio context is not initialized');
+    }
+
+    const startTime = Date.now();
+    while (this.audioContext.state !== targetState) {
+      if (Date.now() - startTime > AUDIO_CONTEXT_STATE_TIMEOUT) {
+        throw new Error(
+          `Audio context state transition timeout: expected ${targetState}, got ${this.audioContext.state}`
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
 
@@ -114,6 +131,8 @@ export class AudioEngine {
     try {
       audioContext = new AudioContext({ sampleRate: 44100 });
       console.log('[AudioEngine] AudioContext created successfully', { sampleRate: audioContext.sampleRate });
+      await this.waitForContextState('running');
+      console.log('[AudioEngine] AudioContext state is running');
     } catch (error) {
       console.error('[AudioEngine] AudioContext creation failed', {
         error: error instanceof Error ? error.message : String(error),
@@ -179,6 +198,8 @@ export class AudioEngine {
     try {
       audioContext = new AudioContext();
       console.log('[AudioEngine] AudioContext created successfully', { sampleRate: audioContext.sampleRate });
+      await this.waitForContextState('running');
+      console.log('[AudioEngine] AudioContext state is running');
     } catch (error) {
       console.error('[AudioEngine] AudioContext creation failed', {
         error: error instanceof Error ? error.message : String(error),
