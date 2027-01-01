@@ -15,15 +15,22 @@ class FakeAnalyserNode {
 
 class FakeAudioContext {
   sampleRate = 44100;
+  state: AudioContextState = 'running';
+  close = vi.fn(() => Promise.resolve());
+  resume = vi.fn(() => {
+    this.state = 'running';
+    return Promise.resolve();
+  });
   createAnalyser() {
     return new FakeAnalyserNode();
   }
   createMediaStreamSource(_stream: unknown) {
     return { connect: vi.fn(), disconnect: vi.fn() };
   }
-  close() {
-    return Promise.resolve();
-  }
+}
+
+class SuspendedAudioContext extends FakeAudioContext {
+  state: AudioContextState = 'suspended';
 }
 
 function fakeStream(track: { stop: () => void }) {
@@ -79,5 +86,17 @@ describe('AudioEngine', () => {
 
     expect(engine.isCapturing).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('resumes a suspended AudioContext and still starts capture', async () => {
+    vi.stubGlobal('AudioContext', SuspendedAudioContext);
+    const track = { stop: vi.fn() };
+    const getUserMedia = vi.fn(() => Promise.resolve(fakeStream(track)));
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+
+    const engine = new AudioEngine();
+    await engine.startCapture();
+
+    expect(engine.isCapturing).toBe(true);
   });
 });
