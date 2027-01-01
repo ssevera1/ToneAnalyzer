@@ -3,6 +3,7 @@ type AudioEventCallback = (data: any) => void;
 
 const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
 const MICROPHONE_ACCESS_TIMEOUT = 10000; // 10 seconds
+const AUDIO_CONTEXT_STATE_TIMEOUT = 5000; // 5 seconds for state transitions
 const MIN_FREQUENCY_BIN_COUNT = 256; // Minimum expected analyser output size
 
 export class AudioEngine {
@@ -50,6 +51,25 @@ export class AudioEngine {
     }
     if (this.analyserNode.frequencyBinCount < MIN_FREQUENCY_BIN_COUNT) {
       throw new Error(`Analyser buffer size is invalid: ${this.analyserNode.frequencyBinCount}`);
+    }
+  }
+
+  private async waitForContextState(
+    context: AudioContext,
+    targetState: AudioContextState
+  ): Promise<void> {
+    if (context.state === 'suspended') {
+      await context.resume();
+    }
+
+    const startTime = Date.now();
+    while (context.state !== targetState) {
+      if (Date.now() - startTime > AUDIO_CONTEXT_STATE_TIMEOUT) {
+        throw new Error(
+          `Audio context state transition timeout: expected ${targetState}, got ${context.state}`
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
 
@@ -110,14 +130,19 @@ export class AudioEngine {
     }
 
     console.log('[AudioEngine] Creating AudioContext for capture');
-    let audioContext: AudioContext;
+    let audioContext: AudioContext | undefined;
     try {
       audioContext = new AudioContext({ sampleRate: 44100 });
       console.log('[AudioEngine] AudioContext created successfully', { sampleRate: audioContext.sampleRate });
+      await this.waitForContextState(audioContext, 'running');
+      console.log('[AudioEngine] AudioContext state is running');
     } catch (error) {
       console.error('[AudioEngine] AudioContext creation failed', {
         error: error instanceof Error ? error.message : String(error),
       });
+      if (audioContext) {
+        try { await audioContext.close(); } catch {}
+      }
       stream.getTracks().forEach((t) => t.stop());
       this.emit('state-change', { isCapturing: false, isFileLoaded: false });
       throw new Error(
@@ -175,14 +200,19 @@ export class AudioEngine {
     const arrayBuffer = await file.arrayBuffer();
 
     console.log('[AudioEngine] Creating AudioContext for file playback');
-    let audioContext: AudioContext;
+    let audioContext: AudioContext | undefined;
     try {
       audioContext = new AudioContext();
       console.log('[AudioEngine] AudioContext created successfully', { sampleRate: audioContext.sampleRate });
+      await this.waitForContextState(audioContext, 'running');
+      console.log('[AudioEngine] AudioContext state is running');
     } catch (error) {
       console.error('[AudioEngine] AudioContext creation failed', {
         error: error instanceof Error ? error.message : String(error),
       });
+      if (audioContext) {
+        try { await audioContext.close(); } catch {}
+      }
       this.emit('state-change', { isCapturing: false, isFileLoaded: false });
       throw new Error(
         `Failed to create audio context: ${error instanceof Error ? error.message : String(error)}`
